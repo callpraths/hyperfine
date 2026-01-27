@@ -8,17 +8,17 @@ use crate::{
 };
 
 pub struct Worker {
-    rx: mpsc::Receiver<anyhow::Result<()>>,
+    channel_rx: mpsc::Receiver<anyhow::Result<()>>,
+    vterm_rx: WorkerRx,
     result: Option<anyhow::Result<()>>,
 }
 
 impl Worker {
     pub fn run(cli_arguments: ArgMatches) -> Self {
-        let (tx, rx) = mpsc::sync_channel::<anyhow::Result<()>>(1);
+        let (channel_tx, channel_rx) = mpsc::sync_channel::<anyhow::Result<()>>(1);
+        let (vterm_rx, vterm_tx) = setup_shared_space();
         thread::spawn(move || {
             let result = (move || {
-                let (_rx, tx) = setup_shared_space();
-
                 let mut options = Options::from_cli_arguments(&cli_arguments)?;
                 let commands = Commands::from_cli_arguments(&cli_arguments)?;
                 let export_manager = ExportManager::from_cli_arguments(
@@ -30,19 +30,23 @@ impl Worker {
                 options.validate_against_command_list(&commands)?;
 
                 let mut scheduler = Scheduler::new(&commands, &options, &export_manager);
-                scheduler.run_benchmarks(&tx)?;
-                scheduler.print_relative_speed_comparison(&tx);
-                scheduler.final_export(&tx)?;
+                scheduler.run_benchmarks(&vterm_tx)?;
+                scheduler.print_relative_speed_comparison(&vterm_tx);
+                scheduler.final_export(&vterm_tx)?;
                 Ok(())
             })();
-            tx.send(result).unwrap();
+            channel_tx.send(result).unwrap();
         });
-        Self { rx, result: None }
+        Self {
+            vterm_rx,
+            channel_rx,
+            result: None,
+        }
     }
 
     pub fn check_result(&mut self) -> &Option<anyhow::Result<()>> {
         if self.result.is_none() {
-            match self.rx.try_recv() {
+            match self.channel_rx.try_recv() {
                 Ok(result) => self.result = Some(result),
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.result = Some(Err(anyhow::anyhow!("Worker disconnected")))
@@ -51,6 +55,10 @@ impl Worker {
             }
         }
         &self.result
+    }
+
+    pub fn vterm_rx(&self) -> &WorkerRx {
+        &self.vterm_rx
     }
 
     pub fn into_result(self) -> Option<anyhow::Result<()>> {
@@ -110,6 +118,6 @@ impl std::io::Write for WorkerTxOutput {
 }
 
 fn setup_shared_space() -> (WorkerRx, WorkerTx) {
-    let term = InMemoryTerm::new(20, 20);
+    let term = InMemoryTerm::new(40, 80);
     (WorkerRx { term: term.clone() }, WorkerTx { term })
 }

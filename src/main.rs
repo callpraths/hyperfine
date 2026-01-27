@@ -3,7 +3,7 @@
     feature(windows_process_extensions_main_thread_handle)
 )]
 
-use std::env;
+use std::{env, io::Write};
 
 use benchmark::scheduler::Scheduler;
 use cli::get_cli_arguments;
@@ -37,11 +37,20 @@ fn run() -> Result<()> {
     let cli_arguments = get_cli_arguments(env::args_os());
 
     let mut worker = Worker::run(cli_arguments);
+    let mut iter = 0;
     loop {
-        match worker.check_result() {
-            Some(_) => return worker.into_result().unwrap(),
-            None => std::thread::sleep(std::time::Duration::from_millis(100)),
+        if let Some(result) = worker.check_result() {
+            return worker.into_result().unwrap();
         }
+
+        println!("Iteration {}", iter);
+        std::io::stdout()
+            .write_all(&worker.vterm_rx().term_contents_formatted())
+            .unwrap();
+        std::io::stdout().flush().unwrap();
+
+        iter += 1;
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
 
