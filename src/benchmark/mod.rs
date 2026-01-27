@@ -138,14 +138,20 @@ impl<'a> Benchmark<'a> {
     }
 
     /// Run the benchmark for a single command
-    pub fn run(&self) -> Result<BenchmarkResult> {
+    pub fn run<WOut: std::io::Write, WErr: std::io::Write>(
+        &self,
+        mut wout: WOut,
+        mut werr: WErr,
+    ) -> Result<BenchmarkResult> {
         if self.options.output_style != OutputStyleOption::Disabled {
-            println!(
-                "{}{}: {}",
+            writeln!(
+                &mut wout,
+                "{}{} {}",
                 "Benchmark ".bold(),
                 (self.number + 1).to_string().bold(),
                 self.command.get_name_with_unused_parameters(),
-            );
+            )
+            .unwrap();
         }
 
         let mut times_real: Vec<Second> = vec![];
@@ -359,18 +365,21 @@ impl<'a> Benchmark<'a> {
 
         if self.options.output_style != OutputStyleOption::Disabled {
             if times_real.len() == 1 {
-                println!(
+                writeln!(
+                    &mut wout,
                     "  Time ({} ≡):        {:>8}  {:>8}     [User: {}, System: {}]",
                     "abs".green().bold(),
                     mean_str.green().bold(),
                     "        ", // alignment
                     user_str.blue(),
                     system_str.blue()
-                );
+                )
+                .unwrap();
             } else {
                 let stddev_str = format_duration(t_stddev.unwrap(), Some(time_unit));
 
-                println!(
+                writeln!(
+                    &mut wout,
                     "  Time ({} ± {}):     {:>8} ± {:>8}    [User: {}, System: {}]",
                     "mean".green().bold(),
                     "σ".green(),
@@ -378,16 +387,19 @@ impl<'a> Benchmark<'a> {
                     stddev_str.green(),
                     user_str.blue(),
                     system_str.blue()
-                );
+                )
+                .unwrap();
 
-                println!(
+                writeln!(
+                    &mut wout,
                     "  Range ({} … {}):   {:>8} … {:>8}    {}",
                     "min".cyan(),
                     "max".purple(),
                     min_str.cyan(),
                     max_str.purple(),
                     num_str.dimmed()
-                );
+                )
+                .unwrap();
             }
         }
 
@@ -430,15 +442,15 @@ impl<'a> Benchmark<'a> {
         }
 
         if !warnings.is_empty() {
-            eprintln!(" ");
+            writeln!(&mut werr, " ").unwrap();
 
             for warning in &warnings {
-                eprintln!("  {}: {}", "Warning".yellow(), warning);
+                writeln!(&mut werr, "  {}: {}", "Warning".yellow(), warning).unwrap();
             }
         }
 
         if self.options.output_style != OutputStyleOption::Disabled {
-            println!(" ");
+            writeln!(&mut wout, " ").unwrap();
         }
 
         self.run_cleanup_command(self.command.get_parameters().iter().cloned(), output_policy)?;

@@ -31,7 +31,11 @@ impl<'a> Scheduler<'a> {
         }
     }
 
-    pub fn run_benchmarks(&mut self) -> Result<()> {
+    pub fn run_benchmarks<WOut: std::io::Write, WErr: std::io::Write>(
+        &mut self,
+        mut wout: WOut,
+        mut werr: WErr,
+    ) -> Result<()> {
         let mut executor: Box<dyn Executor> = match self.options.executor_kind {
             ExecutorKind::Raw => Box::new(RawExecutor::new(self.options)),
             ExecutorKind::Mock(ref shell) => Box::new(MockExecutor::new(shell.clone())),
@@ -47,18 +51,24 @@ impl<'a> Scheduler<'a> {
         executor.calibrate()?;
 
         for (number, cmd) in reference.iter().chain(self.commands.iter()).enumerate() {
-            self.results
-                .push(Benchmark::new(number, cmd, self.options, &*executor).run()?);
+            self.results.push(
+                Benchmark::new(number, cmd, self.options, &*executor).run(&mut wout, &mut werr)?,
+            );
 
             // We export results after each individual benchmark, because
             // we would risk losing them if a later benchmark fails.
-            self.export_manager.write_results(&self.results, true)?;
+            self.export_manager
+                .write_results(&self.results, true, &mut wout)?;
         }
 
         Ok(())
     }
 
-    pub fn print_relative_speed_comparison(&self) {
+    pub fn print_relative_speed_comparison<WOut: std::io::Write, WErr: std::io::Write>(
+        &self,
+        mut wout: WOut,
+        mut werr: WErr,
+    ) {
         if self.options.output_style == OutputStyleOption::Disabled {
             return;
         }
@@ -81,15 +91,17 @@ impl<'a> Scheduler<'a> {
         ) {
             match self.options.sort_order_speed_comparison {
                 SortOrder::MeanTime => {
-                    println!("{}", "Summary".bold());
+                    writeln!(&mut wout, "{}", "Summary".bold()).unwrap();
 
                     let reference = annotated_results.iter().find(|r| r.is_reference).unwrap();
                     let others = annotated_results.iter().filter(|r| !r.is_reference);
 
-                    println!(
+                    writeln!(
+                        &mut wout,
                         "  {} ran",
                         reference.result.command_with_unused_parameters.cyan()
-                    );
+                    )
+                    .unwrap();
 
                     for item in others {
                         let stddev = if let Some(stddev) = item.relative_speed_stddev {
@@ -114,18 +126,21 @@ impl<'a> Scheduler<'a> {
                                 stddev
                             ),
                         };
-                        println!(
+                        writeln!(
+                            &mut wout,
                             "{} {}",
                             comparator,
                             &item.result.command_with_unused_parameters.magenta()
-                        );
+                        )
+                        .unwrap();
                     }
                 }
                 SortOrder::Command => {
-                    println!("{}", "Relative speed comparison".bold());
+                    writeln!(&mut wout, "{}", "Relative speed comparison".bold()).unwrap();
 
                     for item in annotated_results {
-                        println!(
+                        writeln!(
+                            &mut wout,
                             "  {}{}  {}",
                             format!("{:10.2}", item.relative_speed).bold().green(),
                             if item.is_reference {
@@ -136,12 +151,14 @@ impl<'a> Scheduler<'a> {
                                 "        ".into()
                             },
                             &item.result.command_with_unused_parameters,
-                        );
+                        )
+                        .unwrap();
                     }
                 }
             }
         } else {
-            eprintln!(
+            writeln!(
+                &mut werr,
                 "{}: The benchmark comparison could not be computed as some benchmark times are zero. \
                  This could be caused by background interference during the initial calibration phase \
                  of hyperfine, in combination with very fast commands (faster than a few milliseconds). \
@@ -149,12 +166,13 @@ impl<'a> Scheduler<'a> {
                  --shell=none/-N option. If it does not help either, you command is most likely too fast \
                  to be accurately benchmarked by hyperfine.",
                  "Note".bold().red()
-            );
+            ).unwrap();
         }
     }
 
-    pub fn final_export(&self) -> Result<()> {
-        self.export_manager.write_results(&self.results, false)
+    pub fn final_export<WOut: std::io::Write>(&self, mut wout: WOut) -> Result<()> {
+        self.export_manager
+            .write_results(&self.results, false, &mut wout)
     }
 }
 

@@ -16,6 +16,9 @@ impl Worker {
         let (tx, rx) = mpsc::sync_channel::<anyhow::Result<()>>(1);
         thread::spawn(move || {
             let result = (move || {
+                let mut wout = std::io::stdout();
+                let mut werr = std::io::stderr();
+
                 let mut options = Options::from_cli_arguments(&cli_arguments)?;
                 let commands = Commands::from_cli_arguments(&cli_arguments)?;
                 let export_manager = ExportManager::from_cli_arguments(
@@ -27,9 +30,9 @@ impl Worker {
                 options.validate_against_command_list(&commands)?;
 
                 let mut scheduler = Scheduler::new(&commands, &options, &export_manager);
-                scheduler.run_benchmarks()?;
-                scheduler.print_relative_speed_comparison();
-                scheduler.final_export()?;
+                scheduler.run_benchmarks(&mut wout, &mut werr)?;
+                scheduler.print_relative_speed_comparison(&mut wout, &mut werr);
+                scheduler.final_export(&mut wout)?;
                 Ok(())
             })();
             tx.send(result).unwrap();
