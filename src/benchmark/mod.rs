@@ -5,6 +5,7 @@ pub mod scheduler;
 pub mod timing_result;
 
 use std::cmp;
+use std::io::Write;
 
 use crate::benchmark::executor::BenchmarkIteration;
 use crate::command::Command;
@@ -19,6 +20,7 @@ use crate::parameter::ParameterNameAndValue;
 use crate::util::exit_code::extract_exit_code;
 use crate::util::min_max::{max, min};
 use crate::util::units::Second;
+use crate::worker::WorkerTx;
 use benchmark_result::BenchmarkResult;
 use timing_result::TimingResult;
 
@@ -138,14 +140,10 @@ impl<'a> Benchmark<'a> {
     }
 
     /// Run the benchmark for a single command
-    pub fn run<WOut: std::io::Write, WErr: std::io::Write>(
-        &self,
-        mut wout: WOut,
-        mut werr: WErr,
-    ) -> Result<BenchmarkResult> {
+    pub fn run(&self, worker_tx: &WorkerTx) -> Result<BenchmarkResult> {
         if self.options.output_style != OutputStyleOption::Disabled {
             writeln!(
-                &mut wout,
+                &mut worker_tx.stdout(),
                 "{}{} {}",
                 "Benchmark ".bold(),
                 (self.number + 1).to_string().bold(),
@@ -208,6 +206,7 @@ impl<'a> Benchmark<'a> {
         if self.options.warmup_count > 0 {
             let progress_bar = if self.options.output_style != OutputStyleOption::Disabled {
                 Some(get_progress_bar(
+                    worker_tx,
                     self.options.warmup_count,
                     "Performing warmup runs",
                     self.options.output_style,
@@ -237,6 +236,7 @@ impl<'a> Benchmark<'a> {
         // Set up progress bar (and spinner for initial measurement)
         let progress_bar = if self.options.output_style != OutputStyleOption::Disabled {
             Some(get_progress_bar(
+                worker_tx,
                 self.options.run_bounds.min,
                 "Initial time measurement",
                 self.options.output_style,
@@ -366,7 +366,7 @@ impl<'a> Benchmark<'a> {
         if self.options.output_style != OutputStyleOption::Disabled {
             if times_real.len() == 1 {
                 writeln!(
-                    &mut wout,
+                    &mut worker_tx.stdout(),
                     "  Time ({} ≡):        {:>8}  {:>8}     [User: {}, System: {}]",
                     "abs".green().bold(),
                     mean_str.green().bold(),
@@ -379,7 +379,7 @@ impl<'a> Benchmark<'a> {
                 let stddev_str = format_duration(t_stddev.unwrap(), Some(time_unit));
 
                 writeln!(
-                    &mut wout,
+                    &mut worker_tx.stdout(),
                     "  Time ({} ± {}):     {:>8} ± {:>8}    [User: {}, System: {}]",
                     "mean".green().bold(),
                     "σ".green(),
@@ -391,7 +391,7 @@ impl<'a> Benchmark<'a> {
                 .unwrap();
 
                 writeln!(
-                    &mut wout,
+                    &mut worker_tx.stdout(),
                     "  Range ({} … {}):   {:>8} … {:>8}    {}",
                     "min".cyan(),
                     "max".purple(),
@@ -442,15 +442,21 @@ impl<'a> Benchmark<'a> {
         }
 
         if !warnings.is_empty() {
-            writeln!(&mut werr, " ").unwrap();
+            writeln!(&mut worker_tx.stderr(), " ").unwrap();
 
             for warning in &warnings {
-                writeln!(&mut werr, "  {}: {}", "Warning".yellow(), warning).unwrap();
+                writeln!(
+                    &mut worker_tx.stderr(),
+                    "  {}: {}",
+                    "Warning".yellow(),
+                    warning
+                )
+                .unwrap();
             }
         }
 
         if self.options.output_style != OutputStyleOption::Disabled {
-            writeln!(&mut wout, " ").unwrap();
+            writeln!(&mut worker_tx.stdout(), " ").unwrap();
         }
 
         self.run_cleanup_command(self.command.get_parameters().iter().cloned(), output_policy)?;

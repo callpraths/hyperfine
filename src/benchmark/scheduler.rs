@@ -1,12 +1,13 @@
 use super::benchmark_result::BenchmarkResult;
 use super::executor::{Executor, MockExecutor, RawExecutor, ShellExecutor};
 use super::{relative_speed, Benchmark};
-use colored::*;
-use std::cmp::Ordering;
-
 use crate::command::{Command, Commands};
 use crate::export::ExportManager;
 use crate::options::{ExecutorKind, Options, OutputStyleOption, SortOrder};
+use crate::worker::WorkerTx;
+use colored::*;
+use std::cmp::Ordering;
+use std::io::Write;
 
 use anyhow::Result;
 
@@ -31,15 +32,13 @@ impl<'a> Scheduler<'a> {
         }
     }
 
-    pub fn run_benchmarks<WOut: std::io::Write, WErr: std::io::Write>(
-        &mut self,
-        mut wout: WOut,
-        mut werr: WErr,
-    ) -> Result<()> {
+    pub fn run_benchmarks(&mut self, worker_tx: &WorkerTx) -> Result<()> {
         let mut executor: Box<dyn Executor> = match self.options.executor_kind {
             ExecutorKind::Raw => Box::new(RawExecutor::new(self.options)),
             ExecutorKind::Mock(ref shell) => Box::new(MockExecutor::new(shell.clone())),
-            ExecutorKind::Shell(ref shell) => Box::new(ShellExecutor::new(shell, self.options)),
+            ExecutorKind::Shell(ref shell) => {
+                Box::new(ShellExecutor::new(shell, worker_tx, self.options))
+            }
         };
 
         let reference = self
@@ -51,24 +50,19 @@ impl<'a> Scheduler<'a> {
         executor.calibrate()?;
 
         for (number, cmd) in reference.iter().chain(self.commands.iter()).enumerate() {
-            self.results.push(
-                Benchmark::new(number, cmd, self.options, &*executor).run(&mut wout, &mut werr)?,
-            );
+            self.results
+                .push(Benchmark::new(number, cmd, self.options, &*executor).run(worker_tx)?);
 
             // We export results after each individual benchmark, because
             // we would risk losing them if a later benchmark fails.
             self.export_manager
-                .write_results(&self.results, true, &mut wout)?;
+                .write_results(&self.results, true, worker_tx)?;
         }
 
         Ok(())
     }
 
-    pub fn print_relative_speed_comparison<WOut: std::io::Write, WErr: std::io::Write>(
-        &self,
-        mut wout: WOut,
-        mut werr: WErr,
-    ) {
+    pub fn print_relative_speed_comparison(&self, worker_tx: &WorkerTx) {
         if self.options.output_style == OutputStyleOption::Disabled {
             return;
         }
@@ -91,13 +85,13 @@ impl<'a> Scheduler<'a> {
         ) {
             match self.options.sort_order_speed_comparison {
                 SortOrder::MeanTime => {
-                    writeln!(&mut wout, "{}", "Summary".bold()).unwrap();
+                    writeln!(worker_tx.stdout(), "{}", "Summary".bold()).unwrap();
 
                     let reference = annotated_results.iter().find(|r| r.is_reference).unwrap();
                     let others = annotated_results.iter().filter(|r| !r.is_reference);
 
                     writeln!(
-                        &mut wout,
+                        worker_tx.stdout(),
                         "  {} ran",
                         reference.result.command_with_unused_parameters.cyan()
                     )
@@ -127,7 +121,7 @@ impl<'a> Scheduler<'a> {
                             ),
                         };
                         writeln!(
-                            &mut wout,
+                            worker_tx.stdout(),
                             "{} {}",
                             comparator,
                             &item.result.command_with_unused_parameters.magenta()
@@ -136,11 +130,11 @@ impl<'a> Scheduler<'a> {
                     }
                 }
                 SortOrder::Command => {
-                    writeln!(&mut wout, "{}", "Relative speed comparison".bold()).unwrap();
+                    writeln!(worker_tx.stdout(), "{}", "Relative speed comparison".bold()).unwrap();
 
                     for item in annotated_results {
                         writeln!(
-                            &mut wout,
+                            worker_tx.stdout(),
                             "  {}{}  {}",
                             format!("{:10.2}", item.relative_speed).bold().green(),
                             if item.is_reference {
@@ -158,7 +152,7 @@ impl<'a> Scheduler<'a> {
             }
         } else {
             writeln!(
-                &mut werr,
+                worker_tx.stderr(),
                 "{}: The benchmark comparison could not be computed as some benchmark times are zero. \
                  This could be caused by background interference during the initial calibration phase \
                  of hyperfine, in combination with very fast commands (faster than a few milliseconds). \
@@ -170,9 +164,9 @@ impl<'a> Scheduler<'a> {
         }
     }
 
-    pub fn final_export<WOut: std::io::Write>(&self, mut wout: WOut) -> Result<()> {
+    pub fn final_export(&self, worker_tx: &WorkerTx) -> Result<()> {
         self.export_manager
-            .write_results(&self.results, false, &mut wout)
+            .write_results(&self.results, false, worker_tx)
     }
 }
 

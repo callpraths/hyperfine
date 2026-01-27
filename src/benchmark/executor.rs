@@ -10,6 +10,7 @@ use crate::output::progress_bar::get_progress_bar;
 use crate::timer::{execute_and_measure, TimerResult};
 use crate::util::randomized_environment_offset;
 use crate::util::units::Second;
+use crate::worker::WorkerTx;
 
 use super::timing_result::TimingResult;
 
@@ -169,13 +170,15 @@ impl Executor for RawExecutor<'_> {
 pub struct ShellExecutor<'a> {
     options: &'a Options,
     shell: &'a Shell,
+    worker_tx: &'a WorkerTx,
     shell_spawning_time: Option<TimingResult>,
 }
 
 impl<'a> ShellExecutor<'a> {
-    pub fn new(shell: &'a Shell, options: &'a Options) -> Self {
+    pub fn new(shell: &'a Shell, worker_tx: &'a WorkerTx, options: &'a Options) -> Self {
         ShellExecutor {
             shell,
+            worker_tx,
             options,
             shell_spawning_time: None,
         }
@@ -234,6 +237,7 @@ impl Executor for ShellExecutor<'_> {
         const COUNT: u64 = 50;
         let progress_bar = if self.options.output_style != OutputStyleOption::Disabled {
             Some(get_progress_bar(
+                &self.worker_tx,
                 COUNT,
                 "Measuring shell spawning time",
                 self.options.output_style,

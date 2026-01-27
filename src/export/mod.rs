@@ -19,6 +19,7 @@ use self::orgmode::OrgmodeExporter;
 use crate::benchmark::benchmark_result::BenchmarkResult;
 use crate::options::SortOrder;
 use crate::util::units::Unit;
+use crate::worker::WorkerTx;
 
 use anyhow::{Context, Result};
 use clap::ArgMatches;
@@ -129,11 +130,11 @@ impl ExportManager {
     /// results are written to all file targets (to always have them up to date, even
     /// if a benchmark fails). In the latter case, we only print to stdout targets (in
     /// order not to clutter the output of hyperfine with intermediate results).
-    pub fn write_results<WOut: std::io::Write>(
+    pub fn write_results(
         &self,
         results: &[BenchmarkResult],
         intermediate: bool,
-        wout: &mut WOut,
+        worker_tx: &WorkerTx,
     ) -> Result<()> {
         for e in &self.exporters {
             let content = || {
@@ -149,8 +150,13 @@ impl ExportManager {
                 }
                 ExportTarget::Stdout => {
                     if !intermediate {
-                        writeln!(wout, "").unwrap();
-                        writeln!(wout, "{}", String::from_utf8(content()?).unwrap()).unwrap();
+                        writeln!(worker_tx.stdout(), "").unwrap();
+                        writeln!(
+                            worker_tx.stdout(),
+                            "{}",
+                            String::from_utf8(content()?).unwrap()
+                        )
+                        .unwrap();
                     }
                 }
             }

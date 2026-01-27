@@ -30,9 +30,9 @@ impl Worker {
                 options.validate_against_command_list(&commands)?;
 
                 let mut scheduler = Scheduler::new(&commands, &options, &export_manager);
-                scheduler.run_benchmarks(&mut tx.output(), &mut tx.error())?;
-                scheduler.print_relative_speed_comparison(&mut tx.output(), &mut tx.error());
-                scheduler.final_export(&mut tx.output())?;
+                scheduler.run_benchmarks(&tx)?;
+                scheduler.print_relative_speed_comparison(&tx);
+                scheduler.final_export(&tx)?;
                 Ok(())
             })();
             tx.send(result).unwrap();
@@ -75,20 +75,20 @@ pub struct WorkerTx {
 }
 
 impl WorkerTx {
-    pub fn output(&self) -> impl std::io::Write {
+    pub fn stdout(&self) -> impl std::io::Write {
         WorkerTxOutput {
             term: self.term.clone(),
         }
     }
 
-    pub fn error(&self) -> impl std::io::Write {
+    pub fn stderr(&self) -> impl std::io::Write {
         WorkerTxOutput {
             term: self.term.clone(),
         }
     }
 
-    pub fn output_term(&self) -> impl TermLike {
-        self.term.clone()
+    pub fn output_term(&self) -> Box<dyn TermLike> {
+        Box::new(self.term.clone())
     }
 }
 
