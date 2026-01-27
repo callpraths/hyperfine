@@ -257,6 +257,7 @@ impl<'a> Benchmark<'a> {
             output_policy,
         )?;
         let success = status.success();
+        worker_tx.benchmark_result_start();
 
         let conclusion_result = run_conclusion_command()?;
         let conclusion_overhead =
@@ -319,6 +320,8 @@ impl<'a> Benchmark<'a> {
                 output_policy,
             )?;
             let success = status.success();
+
+            worker_tx.benchmark_result_incremental(res.time_real);
 
             times_real.push(res.time_real);
             times_user.push(res.time_user);

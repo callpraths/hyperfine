@@ -50,8 +50,9 @@ impl<'a> Scheduler<'a> {
         executor.calibrate()?;
 
         for (number, cmd) in reference.iter().chain(self.commands.iter()).enumerate() {
-            self.results
-                .push(Benchmark::new(number, cmd, self.options, &*executor).run(worker_tx)?);
+            let result = Benchmark::new(number, cmd, self.options, &*executor).run(worker_tx)?;
+            self.results.push(result.clone());
+            worker_tx.benchmark_result_final(result);
 
             // We export results after each individual benchmark, because
             // we would risk losing them if a later benchmark fails.

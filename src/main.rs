@@ -90,8 +90,9 @@ fn render(frame: &mut Frame, worker: &mut Worker) {
         Paragraph::new(text).block(Block::default().borders(Borders::ALL)),
         top,
     );
+    let results = worker.vterm_rx().results();
     frame.render_widget(
-        Paragraph::new("Bottom").block(Block::default().borders(Borders::ALL)),
+        Paragraph::new(format!("{results:#?}")).block(Block::default().borders(Borders::ALL)),
         bottom,
     );
 }

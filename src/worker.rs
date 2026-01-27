@@ -4,7 +4,11 @@ use clap::ArgMatches;
 use indicatif::{InMemoryTerm, TermLike};
 
 use crate::{
-    benchmark::scheduler::Scheduler, command::Commands, export::ExportManager, options::Options,
+    benchmark::{benchmark_result::BenchmarkResult, scheduler::Scheduler},
+    command::Commands,
+    export::ExportManager,
+    options::Options,
+    util::units::Second,
 };
 
 pub struct Worker {
@@ -57,8 +61,8 @@ impl Worker {
         &self.result
     }
 
-    pub fn vterm_rx(&self) -> &WorkerRx {
-        &self.vterm_rx
+    pub fn vterm_rx(&mut self) -> &mut WorkerRx {
+        &mut self.vterm_rx
     }
 
     pub fn into_result(self) -> Option<anyhow::Result<()>> {
@@ -66,20 +70,51 @@ impl Worker {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct WorkerRx {
     term: InMemoryTerm,
+    rx: mpsc::Receiver<BenchmarkResultOnWire>,
+    results: Vec<BenchmarkResult>,
 }
 
 impl WorkerRx {
     pub fn term_contents_formatted(&self) -> Vec<u8> {
         self.term.contents_formatted()
     }
+
+    pub fn results(&mut self) -> &Vec<BenchmarkResult> {
+        while let Ok(result) = self.rx.try_recv() {
+            match result {
+                BenchmarkResultOnWire::New => {
+                    self.results.push(BenchmarkResult::default());
+                }
+                BenchmarkResultOnWire::Incremental(real_time) => {
+                    let last_result = self.results.last_mut().unwrap();
+                    let mut times = last_result.times.take().unwrap_or_default();
+                    times.push(real_time);
+                    last_result.times = Some(times);
+                }
+                BenchmarkResultOnWire::Final(result) => {
+                    // Drop the last incrementally built result.
+                    self.results.pop();
+                    self.results.push(result);
+                }
+            }
+        }
+        &self.results
+    }
+}
+
+enum BenchmarkResultOnWire {
+    New,
+    Incremental(Second), // real_time
+    Final(BenchmarkResult),
 }
 
 #[derive(Clone, Debug)]
 pub struct WorkerTx {
     term: InMemoryTerm,
+    tx: mpsc::Sender<BenchmarkResultOnWire>,
 }
 
 impl WorkerTx {
@@ -97,6 +132,18 @@ impl WorkerTx {
 
     pub fn output_term(&self) -> Box<dyn TermLike> {
         Box::new(self.term.clone())
+    }
+
+    pub fn benchmark_result_start(&self) {
+        self.tx.send(BenchmarkResultOnWire::New).unwrap();
+    }
+    pub fn benchmark_result_incremental(&self, real_time: Second) {
+        self.tx
+            .send(BenchmarkResultOnWire::Incremental(real_time))
+            .unwrap();
+    }
+    pub fn benchmark_result_final(&self, result: BenchmarkResult) {
+        self.tx.send(BenchmarkResultOnWire::Final(result)).unwrap();
     }
 }
 
@@ -118,6 +165,15 @@ impl std::io::Write for WorkerTxOutput {
 }
 
 fn setup_shared_space() -> (WorkerRx, WorkerTx) {
+    // Err this default size is nonsense.
     let term = InMemoryTerm::new(40, 80);
-    (WorkerRx { term: term.clone() }, WorkerTx { term })
+    let (tx, rx) = mpsc::channel::<BenchmarkResultOnWire>();
+    (
+        WorkerRx {
+            term: term.clone(),
+            rx,
+            results: Vec::new(),
+        },
+        WorkerTx { term, tx },
+    )
 }
