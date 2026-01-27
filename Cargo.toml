@@ -28,6 +28,8 @@ rand = "0.8"
 shell-words = "1.0"
 thiserror = "2.0"
 anyhow = "1.0"
+ratatui = "0.30.0"
+ansi-to-tui = "8.0.1"
 
 [target.'cfg(not(windows))'.dependencies]
 libc = "0.2"

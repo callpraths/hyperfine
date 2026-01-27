@@ -5,6 +5,7 @@
 
 use std::{env, io::Write};
 
+use ansi_to_tui::IntoText;
 use benchmark::scheduler::Scheduler;
 use cli::get_cli_arguments;
 use command::Commands;
@@ -13,6 +14,11 @@ use options::Options;
 
 use anyhow::Result;
 use colored::*;
+use ratatui::{
+    crossterm::event,
+    widgets::{Block, Borders, Paragraph},
+    DefaultTerminal, Frame,
+};
 
 use crate::worker::Worker;
 
@@ -36,22 +42,58 @@ fn run() -> Result<()> {
 
     let cli_arguments = get_cli_arguments(env::args_os());
 
-    let mut worker = Worker::run(cli_arguments);
-    let mut iter = 0;
+    let worker = Worker::run(cli_arguments);
+    ratatui::run(|terminal| app(terminal, worker))
+}
+
+fn app(terminal: &mut DefaultTerminal, mut worker: Worker) -> Result<()> {
     loop {
-        if let Some(result) = worker.check_result() {
+        if worker.check_result().is_some() {
             return worker.into_result().unwrap();
         }
 
-        println!("Iteration {}", iter);
-        std::io::stdout()
-            .write_all(&worker.vterm_rx().term_contents_formatted())
-            .unwrap();
-        std::io::stdout().flush().unwrap();
+        if event::poll(std::time::Duration::from_millis(100))? {
+            if let event::Event::Key(key) = event::read()? {
+                if key.code == event::KeyCode::Char('c')
+                    && key.modifiers.contains(event::KeyModifiers::CONTROL)
+                {
+                    // What about worker shutdown, eh?
+                    return Ok(());
+                }
+            }
+        }
 
-        iter += 1;
+        terminal.draw(|frame| render(frame, &mut worker))?;
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+}
+
+fn render(frame: &mut Frame, worker: &mut Worker) {
+    let layout = ratatui::layout::Layout::default()
+        .direction(ratatui::layout::Direction::Vertical)
+        .constraints(vec![
+            ratatui::layout::Constraint::Min(10),
+            ratatui::layout::Constraint::Length(0), // Fixed gap.
+            ratatui::layout::Constraint::Percentage(100),
+        ])
+        .split(frame.area());
+
+    let top = layout[0];
+    let bottom = layout[2];
+
+    let text = worker
+        .vterm_rx()
+        .term_contents_formatted()
+        .into_text()
+        .unwrap();
+    frame.render_widget(
+        Paragraph::new(text).block(Block::default().borders(Borders::ALL)),
+        top,
+    );
+    frame.render_widget(
+        Paragraph::new("Bottom").block(Block::default().borders(Borders::ALL)),
+        bottom,
+    );
 }
 
 fn main() {
