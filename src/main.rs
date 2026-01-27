@@ -14,6 +14,8 @@ use options::Options;
 use anyhow::Result;
 use colored::*;
 
+use crate::worker::Worker;
+
 pub mod benchmark;
 pub mod cli;
 pub mod command;
@@ -25,6 +27,7 @@ pub mod output;
 pub mod parameter;
 pub mod timer;
 pub mod util;
+mod worker;
 
 fn run() -> Result<()> {
     // Enabled ANSI colors on Windows 10
@@ -32,22 +35,14 @@ fn run() -> Result<()> {
     colored::control::set_virtual_terminal(true).unwrap();
 
     let cli_arguments = get_cli_arguments(env::args_os());
-    let mut options = Options::from_cli_arguments(&cli_arguments)?;
-    let commands = Commands::from_cli_arguments(&cli_arguments)?;
-    let export_manager = ExportManager::from_cli_arguments(
-        &cli_arguments,
-        options.time_unit,
-        options.sort_order_exports,
-    )?;
 
-    options.validate_against_command_list(&commands)?;
-
-    let mut scheduler = Scheduler::new(&commands, &options, &export_manager);
-    scheduler.run_benchmarks()?;
-    scheduler.print_relative_speed_comparison();
-    scheduler.final_export()?;
-
-    Ok(())
+    let mut worker = Worker::run(cli_arguments);
+    loop {
+        match worker.check_result() {
+            Some(_) => return worker.into_result().unwrap(),
+            None => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
 }
 
 fn main() {
