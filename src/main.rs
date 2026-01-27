@@ -3,14 +3,13 @@
     feature(windows_process_extensions_main_thread_handle)
 )]
 
-use std::{env, io};
+use std::env;
 
+use benchmark::scheduler::Scheduler;
 use cli::get_cli_arguments;
 use command::Commands;
-use indicatif::InMemoryTerm;
+use export::ExportManager;
 use options::Options;
-use ratatui::backend::Backend;
-use ratatui::prelude::CrosstermBackend;
 
 use anyhow::Result;
 use colored::*;
@@ -26,43 +25,37 @@ pub mod output;
 pub mod parameter;
 pub mod timer;
 pub mod util;
-mod worker;
 
-async fn run() -> Result<()> {
+fn run() -> Result<()> {
     // Enabled ANSI colors on Windows 10
     #[cfg(windows)]
     colored::control::set_virtual_terminal(true).unwrap();
 
-    let (width, height) = get_term_size();
-    let term = InMemoryTerm::new(width, height);
-    let mut rx = worker::run_worker(get_cli_arguments(env::args_os()), term);
+    let cli_arguments = get_cli_arguments(env::args_os());
+    let mut options = Options::from_cli_arguments(&cli_arguments)?;
+    let commands = Commands::from_cli_arguments(&cli_arguments)?;
+    let export_manager = ExportManager::from_cli_arguments(
+        &cli_arguments,
+        options.time_unit,
+        options.sort_order_exports,
+    )?;
 
-    loop {
-        tokio::select! {
-            maybe_app_event = rx.recv() => {
-                match maybe_app_event {
-                    Some(worker::WorkerMessage::Quit) => return Ok(()),
-                    Some(worker::WorkerMessage::QuitErr(e)) => return Err(e),
-                    None => panic!("Worker channel closed unexpectedly"),
-                }
-            }
-        }
-    }
+    options.validate_against_command_list(&commands)?;
+
+    let mut scheduler = Scheduler::new(&commands, &options, &export_manager);
+    scheduler.run_benchmarks()?;
+    scheduler.print_relative_speed_comparison();
+    scheduler.final_export()?;
+
+    Ok(())
 }
 
-#[tokio::main]
-async fn main() {
-    match run().await {
+fn main() {
+    match run() {
         Ok(_) => {}
         Err(e) => {
             eprintln!("{} {:#}", "Error:".red(), e);
             std::process::exit(1);
         }
     }
-}
-
-fn get_term_size() -> (u16, u16) {
-    let backend = CrosstermBackend::new(io::stdout());
-    let size: ratatui::layout::Size = backend.size().unwrap();
-    (size.width, size.height)
 }
