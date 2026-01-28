@@ -24,43 +24,57 @@ impl StatefulWidget for Plot {
         worker: &mut Worker,
     ) {
         let binding = worker.vterm_rx().results();
-        let data = binding
+        let plot_data = binding
             .iter()
-            .map(|r| {
-                r.times
+            .map(|r| PlotData {
+                name: &r.command,
+                points: r
+                    .times
                     .as_ref()
                     .unwrap_or(&Vec::new())
                     .iter()
                     .enumerate()
                     .map(|(i, t)| (i as f64, *t))
-                    .collect::<Vec<_>>()
+                    .collect(),
             })
             .collect::<Vec<_>>();
 
-        let max_iterations = data.iter().map(|r| r.len()).max().unwrap_or(0);
+        let max_iterations = plot_data.iter().map(|r| r.points.len()).max().unwrap_or(0);
         let x_axis_max = max_iterations / 10 * 10 + 10;
-        let y_axis_min = data
+        let y_axis_min = plot_data
             .iter()
-            .map(|r| r.iter().map(|(_, t)| t.floor() as u64).min().unwrap_or(0))
+            .map(|r| {
+                r.points
+                    .iter()
+                    .map(|(_, t)| t.floor() as u64)
+                    .min()
+                    .unwrap_or(0)
+            })
             .min()
             .unwrap_or(0) as f64
             - 1.0;
-        let y_axis_max = data
+        let y_axis_max = plot_data
             .iter()
-            .map(|r| r.iter().map(|(_, t)| t.ceil() as u64).max().unwrap_or(0))
+            .map(|r| {
+                r.points
+                    .iter()
+                    .map(|(_, t)| t.ceil() as u64)
+                    .max()
+                    .unwrap_or(0)
+            })
             .max()
             .unwrap_or(0) as f64
             + 1.0;
 
-        let datasets = data
+        let datasets = plot_data
             .iter()
             .map(|r| {
                 Dataset::default()
-                    .name("my data")
+                    .name(r.name)
                     .marker(symbols::Marker::Dot)
                     .graph_type(GraphType::Scatter)
                     .style(Style::default().fg(Color::Red))
-                    .data(r)
+                    .data(&r.points)
             })
             .collect::<Vec<_>>();
 
@@ -85,4 +99,9 @@ impl StatefulWidget for Plot {
             .block(Block::default().borders(Borders::ALL))
             .render(area, buf);
     }
+}
+
+struct PlotData<'a> {
+    name: &'a str,
+    points: Vec<(f64, f64)>,
 }

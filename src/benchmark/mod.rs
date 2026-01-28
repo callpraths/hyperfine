@@ -257,7 +257,7 @@ impl<'a> Benchmark<'a> {
             output_policy,
         )?;
         let success = status.success();
-        worker_tx.benchmark_result_start();
+        worker_tx.benchmark_result_start(self.command.get_name());
 
         let conclusion_result = run_conclusion_command()?;
         let conclusion_overhead =

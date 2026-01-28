@@ -85,8 +85,10 @@ impl WorkerRx {
     pub fn results(&mut self) -> &Vec<BenchmarkResult> {
         while let Ok(result) = self.rx.try_recv() {
             match result {
-                BenchmarkResultOnWire::New => {
-                    self.results.push(BenchmarkResult::default());
+                BenchmarkResultOnWire::New(command) => {
+                    let mut result = BenchmarkResult::default();
+                    result.command = command;
+                    self.results.push(result);
                 }
                 BenchmarkResultOnWire::Incremental(real_time) => {
                     let last_result = self.results.last_mut().unwrap();
@@ -106,7 +108,7 @@ impl WorkerRx {
 }
 
 enum BenchmarkResultOnWire {
-    New,
+    New(String),         // name
     Incremental(Second), // real_time
     Final(BenchmarkResult),
 }
@@ -134,8 +136,8 @@ impl WorkerTx {
         Box::new(self.term.clone())
     }
 
-    pub fn benchmark_result_start(&self) {
-        self.tx.send(BenchmarkResultOnWire::New).unwrap();
+    pub fn benchmark_result_start(&self, command: String) {
+        self.tx.send(BenchmarkResultOnWire::New(command)).unwrap();
     }
     pub fn benchmark_result_incremental(&self, real_time: Second) {
         self.tx
