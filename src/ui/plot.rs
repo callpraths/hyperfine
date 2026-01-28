@@ -52,30 +52,23 @@ impl StatefulWidget for Plot {
 
         let max_iterations = plot_data.iter().map(|r| r.points.len()).max().unwrap_or(0);
         let x_axis_max = max_iterations / RESIZE_WINDOW * RESIZE_WINDOW + RESIZE_WINDOW;
-        let y_axis_min = plot_data
+        let (min_y, max_y) = plot_data
             .iter()
-            .map(|r| {
-                r.points
-                    .iter()
-                    .map(|(_, t)| t.floor() as u64)
-                    .min()
-                    .unwrap_or(0)
-            })
-            .min()
-            .unwrap_or(0) as f64
-            - 1.0;
-        let y_axis_max = plot_data
-            .iter()
-            .map(|r| {
-                r.points
-                    .iter()
-                    .map(|(_, t)| t.ceil() as u64)
-                    .max()
-                    .unwrap_or(0)
-            })
-            .max()
-            .unwrap_or(0) as f64
-            + 1.0;
+            .flat_map(|r| r.points.iter().map(|(_, t)| *t))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), val| {
+                (min.min(val), max.max(val))
+            });
+
+        let (y_axis_min, y_axis_max) = if min_y.is_infinite() {
+            (0.0, 1.0)
+        } else {
+            let range = max_y - min_y;
+            if range == 0.0 {
+                (min_y - 1.0, max_y + 1.0)
+            } else {
+                (min_y - 0.1 * range, max_y + 0.1 * range)
+            }
+        };
 
         let datasets = plot_data
             .iter()
