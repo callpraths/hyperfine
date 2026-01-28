@@ -14,6 +14,8 @@ impl Plot {
     }
 }
 
+const RESIZE_WINDOW: usize = 3;
+
 impl StatefulWidget for Plot {
     type State = Worker;
 
@@ -49,7 +51,7 @@ impl StatefulWidget for Plot {
             .collect::<Vec<_>>();
 
         let max_iterations = plot_data.iter().map(|r| r.points.len()).max().unwrap_or(0);
-        let x_axis_max = max_iterations / 10 * 10 + 10;
+        let x_axis_max = max_iterations / RESIZE_WINDOW * RESIZE_WINDOW + RESIZE_WINDOW;
         let y_axis_min = plot_data
             .iter()
             .map(|r| {
