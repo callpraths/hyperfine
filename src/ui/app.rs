@@ -54,7 +54,7 @@ impl App {
         let layout = Layout::default()
             .direction(Direction::Vertical)
             .constraints(vec![
-                Constraint::Min(10),
+                Constraint::Min(20),
                 Constraint::Length(0), // Fixed gap.
                 Constraint::Percentage(100),
             ])
