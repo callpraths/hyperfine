@@ -23,6 +23,15 @@ impl StatefulWidget for Plot {
         buf: &mut ratatui::buffer::Buffer,
         worker: &mut Worker,
     ) {
+        let colors = [
+            Color::Red,
+            Color::Green,
+            Color::Blue,
+            Color::Yellow,
+            Color::Magenta,
+            Color::Cyan,
+        ];
+
         let binding = worker.vterm_rx().results();
         let plot_data = binding
             .iter()
@@ -68,19 +77,20 @@ impl StatefulWidget for Plot {
 
         let datasets = plot_data
             .iter()
-            .map(|r| {
+            .enumerate()
+            .map(|(i, r)| {
                 Dataset::default()
                     .name(r.name)
                     .marker(symbols::Marker::Dot)
                     .graph_type(GraphType::Scatter)
-                    .style(Style::default().fg(Color::Red))
+                    .style(Style::default().fg(colors[i % colors.len()]))
                     .data(&r.points)
             })
             .collect::<Vec<_>>();
 
         let x_axis_max_label = format!("{x_axis_max}");
         let x_axis = Axis::default()
-            .style(Style::default().fg(Color::Green))
+            .style(Style::default())
             .title("Iteration")
             .bounds([0., x_axis_max as f64])
             .labels(["0", &x_axis_max_label]);
@@ -88,7 +98,7 @@ impl StatefulWidget for Plot {
         let y_axis_min_label = format!("{:.1}", y_axis_min);
         let y_axis_max_label = format!("{:.1}", y_axis_max);
         let y_axis = Axis::default()
-            .style(Style::default().fg(Color::Green))
+            .style(Style::default())
             .title("Time (s)")
             .bounds([y_axis_min, y_axis_max])
             .labels([y_axis_min_label, y_axis_max_label]);
