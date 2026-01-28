@@ -12,16 +12,16 @@ use crate::worker::Worker;
 pub fn app(terminal: &mut DefaultTerminal, worker: Worker) -> Result<()> {
     let mut app = App::new(worker);
     loop {
-        if app.worker.check_result().is_some() {
-            return app.worker.into_result().unwrap();
-        }
+        let quit_on_any_key = app.worker.check_result().is_some();
 
-        if event::poll(std::time::Duration::from_millis(100))? {
+        if event::poll(std::time::Duration::from_millis(10))? {
             if let event::Event::Key(key) = event::read()? {
+                if quit_on_any_key {
+                    return Ok(());
+                }
                 if key.code == event::KeyCode::Char('c')
                     && key.modifiers.contains(event::KeyModifiers::CONTROL)
                 {
-                    // What about worker shutdown, eh?
                     return Ok(());
                 }
             }
@@ -30,7 +30,8 @@ pub fn app(terminal: &mut DefaultTerminal, worker: Worker) -> Result<()> {
         terminal.draw(|frame| {
             app.render(frame);
         })?;
-        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
 
