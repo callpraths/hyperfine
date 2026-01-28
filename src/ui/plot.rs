@@ -70,16 +70,38 @@ impl StatefulWidget for Plot {
             }
         };
 
+        let mean_lines: Vec<Vec<(f64, f64)>> = plot_data
+            .iter()
+            .map(|r| {
+                let mean = if r.points.is_empty() {
+                    0.0
+                } else {
+                    r.points.iter().map(|(_, y)| y).sum::<f64>() / r.points.len() as f64
+                };
+                vec![(0.0, mean), (x_axis_max as f64, mean)]
+            })
+            .collect();
+
         let datasets = plot_data
             .iter()
+            .zip(mean_lines.iter())
             .enumerate()
-            .map(|(i, r)| {
-                Dataset::default()
-                    .name(r.name)
-                    .marker(symbols::Marker::Dot)
-                    .graph_type(GraphType::Scatter)
-                    .style(Style::default().fg(colors[i % colors.len()]))
-                    .data(&r.points)
+            .flat_map(|(i, (r, mean_line))| {
+                let color = colors[i % colors.len()];
+
+                vec![
+                    Dataset::default()
+                        .name(r.name)
+                        .marker(symbols::Marker::Dot)
+                        .graph_type(GraphType::Scatter)
+                        .style(Style::default().fg(color))
+                        .data(&r.points),
+                    Dataset::default()
+                        .marker(symbols::Marker::Braille)
+                        .graph_type(GraphType::Line)
+                        .style(Style::default().fg(color))
+                        .data(mean_line.as_slice()),
+                ]
             })
             .collect::<Vec<_>>();
 
